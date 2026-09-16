@@ -24,3 +24,7 @@ git fetch upstream
 ```
 
 Do not blindly merge upstream changes into a production PIXO release. Review changes, run tests, and verify that PIXO-specific branding and configuration remain intact.
+
+## Imported revision
+
+Latest automated import: `3a1214748784fa272735a55a2f4e0555165813f4` from `Chuloo/mural`.
