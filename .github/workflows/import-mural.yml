@@ -1,0 +1,98 @@
+name: Import Mural into PIXO
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-mural.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REPO: https://github.com/Chuloo/mural.git
+
+jobs:
+  import-and-rebrand:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout PIXO
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Preserve PIXO-specific files
+        run: |
+          cp README.md /tmp/PIXO_README.md || true
+          cp UPSTREAM.md /tmp/PIXO_UPSTREAM.md || true
+          cp .github/workflows/import-mural.yml /tmp/import-mural.yml
+
+      - name: Clone upstream Mural
+        run: |
+          rm -rf /tmp/mural
+          git clone --depth=1 "$UPSTREAM_REPO" /tmp/mural
+
+      - name: Copy complete upstream source tree
+        run: |
+          rsync -a --exclude='.git' /tmp/mural/ ./
+          mkdir -p .github/workflows
+          cp /tmp/import-mural.yml .github/workflows/import-mural.yml
+          cp /tmp/PIXO_README.md README.md || true
+          cp /tmp/PIXO_UPSTREAM.md UPSTREAM.md || true
+
+      - name: Apply PIXO product-facing branding
+        shell: bash
+        run: |
+          # Android launcher name and user-facing strings.
+          if [ -f apps/android/app/src/main/AndroidManifest.xml ]; then
+            sed -i 's/android:label="Mural"/android:label="PIXO"/g' apps/android/app/src/main/AndroidManifest.xml
+          fi
+          if [ -f apps/android/app/src/main/res/values/strings.xml ]; then
+            sed -i 's/Mural/PIXO/g' apps/android/app/src/main/res/values/strings.xml
+          fi
+
+          # iOS localized/product-facing text only. Keep Swift type names and package/module identifiers stable.
+          while IFS= read -r -d '' f; do
+            sed -i 's/Mural/PIXO/g' "$f"
+          done < <(find apps/ios -type f \( -name '*.strings' -o -name '*.xcstrings' -o -name 'Info.plist' \) -print0 2>/dev/null || true)
+
+          # Replace exact product-name string literals without renaming technical Mural* symbols.
+          while IFS= read -r -d '' f; do
+            perl -0pi -e 's/"Mural"/"PIXO"/g; s/"Mural /"PIXO /g; s/ Mural"/ PIXO"/g' "$f"
+          done < <(find apps -type f \( -name '*.swift' -o -name '*.kt' \) -print0 2>/dev/null || true)
+
+          cat > BRANDING.md <<'EOF'
+          # PIXO Branding
+
+          This repository is the PIXO-branded adaptation of the open-source Mural project.
+
+          ## Official brand
+
+          - Product name: **PIXO**
+          - Upstream project: **Mural**
+          - Upstream: https://github.com/Chuloo/mural
+          - License: MIT; the upstream copyright notice must remain.
+
+          The official PIXO logo supplied by the repository owner is the master artwork for launcher icons, splash/launch screens, repository artwork, and other product-facing surfaces.
+
+          Technical package names, namespaces, class names, migration identifiers, and persistence identifiers may intentionally retain `mural` where changing them would risk compatibility. Product-facing UI should display **PIXO**.
+          EOF
+
+      - name: Record upstream revision
+        run: |
+          UPSTREAM_SHA=$(git -C /tmp/mural rev-parse HEAD)
+          printf '\n## Imported revision\n\nLatest automated import: `%s` from `Chuloo/mural`.\n' "$UPSTREAM_SHA" >> UPSTREAM.md
+
+      - name: Commit imported source
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'No changes to commit.'
+            exit 0
+          fi
+          git commit -m 'Import upstream Mural source and apply PIXO branding [skip ci]'
+          git push origin main
