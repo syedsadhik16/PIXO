@@ -1,0 +1,48 @@
+name: Build PIXO Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/android/**'
+      - '.github/workflows/build-pixo-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Make Gradle executable
+        run: chmod +x apps/android/gradlew
+
+      - name: Run unit tests
+        working-directory: apps/android
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Build debug APK
+        working-directory: apps/android
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Rename APK
+        run: cp apps/android/app/build/outputs/apk/debug/app-debug.apk PIXO-debug.apk
+
+      - name: Upload PIXO APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PIXO-Android-APK
+          path: PIXO-debug.apk
+          if-no-files-found: error
+          retention-days: 30
